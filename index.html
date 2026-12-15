@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script>
+// 1. Interceptor for Hashed asm.js Compiler & Runtime URLs
+(function() {
+  function fixAsmUrl(u) {
+    if (typeof u !== "string") return u;
+    if (u.indexOf("runtime_asmjs") !== -1 && u.indexOf("57cd3326d0fc") === -1) {
+      return "./assets/static/dist/asmjs/runtime_asmjs-57cd3326d0fc.js";
+    }
+    if (u.indexOf("compiler_asmjs") !== -1 && u.indexOf("55e7a6b6a698") === -1) {
+      return "./assets/static/dist/asmjs/compiler_asmjs-55e7a6b6a698.js";
+    }
+    return u;
+  }
+  var desc = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
+  if (desc && desc.set) {
+    Object.defineProperty(HTMLScriptElement.prototype, "src", {
+      set: function(v) { desc.set.call(this, fixAsmUrl(v)); },
+      get: desc.get
+    });
+  }
+  var origAppend = Node.prototype.appendChild;
+  Node.prototype.appendChild = function(el) {
+    if (el && el.tagName === "SCRIPT" && el.src) {
+      var fixed = fixAsmUrl(el.src);
+      if (fixed !== el.src) el.setAttribute("src", fixed);
+    }
+    return origAppend.call(this, el);
+  };
+})();
+
+// 2. AudioContext Auto-Unlock for J2ME Sound
+(function() {
+  var omniContexts = [];
+  var OrigCtx = window.AudioContext || window.webkitAudioContext;
+  if (OrigCtx) {
+    window.AudioContext = window.webkitAudioContext = function(opts) {
+      var ctx;
+      try { ctx = opts ? new OrigCtx(opts) : new OrigCtx(); }
+      catch (e) { ctx = new OrigCtx(); }
+      omniContexts.push(ctx);
+      return ctx;
+    };
+  }
+  function unlockOmniAudio() {
+    for (var i = 0; i < omniContexts.length; i++) {
+      if (omniContexts[i] && omniContexts[i].state === "suspended") {
+        omniContexts[i].resume().catch(function() {});
+      }
+    }
+  }
+  window.addEventListener("keydown", unlockOmniAudio, true);
+  window.addEventListener("click", unlockOmniAudio, true);
+})();
+</script>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#673ab7" />
+  <link rel="manifest" href="./manifest.webapp" />
+  <title>KaiStore</title>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #f4f5f7;
+      color: #1c1e21;
+      font-family: sans-serif;
+    }
+
+    /* Auto-Fit Fullscreen Shell */
+    #app-shell {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #f4f5f7;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Header */
+    .store-header {
+      height: 28px;
+      background: #ffffff;
+      border-bottom: 2px solid #7c4dff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      flex-shrink: 0;
+    }
+    .store-brand { color: #673ab7; font-size: 13px; font-weight: 800; letter-spacing: 0.3px; }
+    .store-tag { font-size: 9px; font-weight: bold; color: #7c4dff; background: #ede7f6; padding: 2px 6px; border-radius: 4px; }
+
+    /* Feed */
+    .store-feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Featured Banner (Selected App) */
+    .featured-banner {
+      position: relative;
+      width: 100%;
+      height: 82px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #1e2229;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 9px;
+      flex-shrink: 0;
+      border: 2px solid #7c4dff;
+      box-shadow: 0 2px 6px rgba(124,77,255,0.28);
+      cursor: pointer;
+    }
+    .banner-bg {
+      position: absolute;
+      top: -12px; left: -12px; right: -12px; bottom: -12px;
+      background-size: cover;
+      background-position: center;
+      filter: blur(5px) brightness(0.55);
+      transform: scale(1.25);
+      z-index: 1;
+    }
+    .banner-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(90deg, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.3) 100%);
+      z-index: 2;
+    }
+    .banner-icon {
+      position: relative;
+      z-index: 3;
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .banner-icon img, .row-icon img, .splash-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .banner-icon svg, .row-icon svg { width: 26px; height: 26px; display: block; }
+    .banner-info { position: relative; z-index: 3; flex: 1; min-width: 0; color: #ffffff; }
+    .banner-title { font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .banner-sub { font-size: 9.5px; color: #e2e8f0; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ribbon-free {
+      position: absolute;
+      top: 0; right: 0;
+      z-index: 4;
+      background: #039be5;
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-bottom-left-radius: 4px;
+    }
+    .ribbon-jar { background: #ff6f00; }
+
+    /* Compact Row (Unselected Items) */
+    .app-row {
+      position: relative;
+      background: #ffffff;
+      border-radius: 5px;
+      height: 50px;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      border: 1.5px solid #e2e5ea;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .row-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .row-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+    .row-title { font-size: 12px; font-weight: 600; color: #1f2328; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-meta { font-size: 9px; color: #757575; margin-top: 2px; display: flex; align-items: center; gap: 4px; }
+    .jar-tag { background: #fff3e0; color: #e65100; font-weight: bold; padding: 0 4px; border-radius: 3px; font-size: 8px; }
+    .badge-check { position: absolute; top: 0; right: 0; background: #00bfa5; color: #fff; font-size: 9px; font-weight: bold; padding: 2px 8px; border-bottom-left-radius: 4px; }
+    .badge-jar-sm { position: absolute; top: 0; right: 0; background: #ff6f00; color: #fff; font-size: 8.5px; font-weight: bold; padding: 2px 7px; border-bottom-left-radius: 4px; }
+
+    /* Softkey Bar */
+    .softkeys {
+      height: 24px;
+      background: #e8eaed;
+      border-top: 1px solid #d2d5da;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      font-size: 11px;
+      color: #333333;
+      flex-shrink: 0;
+    }
+    .softkeys button {
+      background: none;
+      border: none;
+      color: #333333;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .softkeys .center-key { font-weight: 800; color: #111111; letter-spacing: 0.3px; }
+
+    /* Overlay Modals */
+    .overlay-panel {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: #f4f5f7;
+      z-index: 800;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .overlay-panel.open { display: flex; }
+    .panel-header {
+      height: 28px;
+      background: #673ab7;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: bold;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+    .panel-body {
+      flex: 1;
+      padding: 8px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .list-item {
+      background: #ffffff;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 6px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: #222222;
+      cursor: pointer;
+    }
+    .list-item.focused { border-color: #7c4dff; background: #ede7f6; }
+
+    .input-group { display: flex; flex-direction: column; gap: 8px; margin: auto 0; }
+    .input-box { display: flex; flex-direction: column; gap: 4px; }
+    .input-box label.field-label { font-size: 10px; font-weight: 600; color: #444; }
+    .file-picker-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      border: 1.5px solid #d0d4dc;
+      border-radius: 6px;
+      padding: 6px 8px;
+      cursor: pointer;
+    }
+    #jar-badge-box, #web-pkg-preview-box {
+      width: 32px; height: 32px;
+      border-radius: 7px;
+      background: #ede7f6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    #web-pkg-preview-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .file-picker-text { flex: 1; font-size: 10.5px; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .overlay-panel input[type="file"] { display: none; }
+    .input-box input[type="text"] {
+      width: 100%; height: 30px;
+      background: #ffffff;
+      border: 1.5px solid #d0d4dc;
+      border-radius: 6px;
+      color: #111;
+      padding: 0 8px;
+      font-size: 11px;
+      outline: none;
+    }
+    .compile-note {
+      font-size: 9.5px;
+      color: #555;
+      background: #fff3e0;
+      border: 1px solid #ffe0b2;
+      padding: 6px 8px;
+      border-radius: 5px;
+      line-height: 1.35;
+    }
+    .compile-status-box { font-size: 10px; font-weight: bold; color: #e65100; text-align: center; min-height: 16px; }
+
+    /* Fullscreen J2ME Player Stage (Auto-Fit) */
+    #jvm-stage {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: #000;
+      z-index: 900;
+      display: none;
+      flex-direction: column;
+    }
+    #jvm-stage.open { display: flex; }
+    #j2me-canvas {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+      object-fit: contain;
+      image-rendering: pixelated;
+    }
+    .game-bar {
+      height: 20px;
+      background: #111;
+      color: #eee;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 8px;
+      font-size: 10px;
+      border-top: 1px solid #333;
+      flex-shrink: 0;
+    }
+
+    /* Splash Screen */
+    #splash-screen {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: #673ab7;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    #splash-screen.active { display: flex; }
+    .splash-icon { width: 64px; height: 64px; border-radius: 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .splash-status { margin-top: 10px; font-size: 11px; color: #ffffff; font-weight: 600; text-align: center; padding: 0 12px; }
+  </style>
+</head>
+<body>
+  <div id="root" style="display:none;"></div>
+
+  <div id="app-shell">
+    <!-- 1. KaiStore Main Home Screen -->
+    <div class="store-header">
+      <span class="store-brand">KaiStore</span>
+      <span class="store-tag">J2ME + Web</span>
+    </div>
+    <div class="store-feed" id="store-feed"></div>
+    <div class="softkeys">
+      <button id="soft-add">+ Add (4)</button>
+      <span class="center-key">OPEN (8)</span>
+      <button id="soft-options">Options (6)</button>
+    </div>
+
+    <!-- 2. + Add Chooser -->
+    <div id="choose-type-modal" class="overlay-panel">
+      <div class="panel-header"><span>Install App</span><span style="font-size:10px;">Select Type</span></div>
+      <div class="panel-body" id="type-list">
+        <div class="list-item focused" data-type="jar">
+          <span>Install Java Game (.jar)</span>
+          <span style="color:#ff6f00;">&gt;</span>
+        </div>
+        <div class="list-item" data-type="web-pkg">
+          <span>Install Web Package (.web)</span>
+          <span style="color:#039be5;">&gt;</span>
+        </div>
+      </div>
+      <div class="softkeys">
+        <span></span>
+        <span class="center-key">SELECT (8)</span>
+        <button id="btn-cancel-type">Back (6)</button>
+      </div>
+    </div>
+
+    <!-- 3. Options Menu -->
+    <div id="menu-modal" class="overlay-panel">
+      <div class="panel-header"><span>Options</span><span style="font-size:10px;">KaiStore</span></div>
+      <div class="panel-body" id="menu-list">
+        <div class="list-item focused" data-action="add-jar"><span>+ Install Java (.jar)</span><span style="color:#ff6f00;">&gt;</span></div>
+        <div class="list-item" data-action="add-web-pkg"><span>+ Install Web Package</span><span style="color:#7c4dff;">&gt;</span></div>
+        <div class="list-item" data-action="delete"><span style="color:#e53935;">Uninstall Selected</span><span>&#10005;</span></div>
+        <div class="list-item" data-action="reset"><span>Clear All Apps</span><span>&#8635;</span></div>
+      </div>
+      <div class="softkeys">
+        <span></span>
+        <span class="center-key">SELECT (8)</span>
+        <button id="btn-close-menu">Back (6)</button>
+      </div>
+    </div>
+
+    <!-- 4. Install Java (.jar) Modal -->
+    <div id="add-jar-modal" class="overlay-panel">
+      <div class="panel-header" style="background:#e65100;"><span>Install Java (.jar)</span></div>
+      <div class="panel-body">
+        <div class="input-group">
+          <div class="input-box">
+            <label class="field-label">Select .jar Game File</label>
+            <label for="input-jar-file" class="file-picker-row">
+              <div id="jar-badge-box" style="background:#fff3e0;color:#e65100;font-weight:bold;font-size:10px;">JAR</div>
+              <span class="file-picker-text" id="jar-file-name">Choose .jar file...</span>
+            </label>
+            <input type="file" id="input-jar-file" accept=".jar,application/java-archive">
+          </div>
+          <div class="input-box">
+            <label class="field-label" for="input-jar-name">Game Name (Optional)</label>
+            <input type="text" id="input-jar-name" placeholder="Auto-detected from JAR">
+          </div>
+          <div class="compile-note">
+            JAR will be compiled automatically on install and its original icon will appear on your home screen.
+          </div>
+          <div class="compile-status-box" id="jar-compile-status"></div>
+        </div>
+      </div>
+      <div class="softkeys">
+        <button id="btn-save-jar" style="color:#e65100;">Compile (8)</button>
+        <span class="center-key"></span>
+        <button class="btn-cancel-all">Cancel (6)</button>
+      </div>
+    </div>
+
+    <!-- 5. Install Web Package (.web) Modal -->
+    <div id="add-web-pkg-modal" class="overlay-panel">
+      <div class="panel-header" style="background:#0277bd;"><span>Install Web Package</span></div>
+      <div class="panel-body">
+        <div class="input-group">
+          <div class="input-box">
+            <label class="field-label">Select .web Package File</label>
+            <label for="input-web-pkg-file" class="file-picker-row">
+              <div id="web-pkg-preview-box" style="background:#e1f5fe;color:#0277bd;font-weight:bold;font-size:10px;">WEB</div>
+              <span class="file-picker-text" id="web-pkg-file-name">Choose .web file...</span>
+            </label>
+            <input type="file" id="input-web-pkg-file" accept=".web,application/json">
+          </div>
+          <div class="compile-note" style="background:#e1f5fe;border-color:#b3e5fc;color:#01579b;">
+            Opens full-screen directly in browser (No iframe lag).
+          </div>
+        </div>
+      </div>
+      <div class="softkeys">
+        <button id="btn-install-web-pkg" style="color:#0277bd;">Install (8)</button>
+        <span class="center-key"></span>
+        <button class="btn-cancel-all">Cancel (6)</button>
+      </div>
+    </div>
+
+    <!-- 6. Direct Java VM Canvas Stage (Auto-Fit) -->
+    <div id="jvm-stage">
+      <canvas id="j2me-canvas" width="240" height="320" tabindex="0"></canvas>
+      <div class="game-bar">
+        <span>Menu (4)</span>
+        <span>Fire (8)</span>
+        <span id="jvm-exit-btn" style="cursor:pointer;">Exit/Back (6)</span>
+      </div>
+    </div>
+
+    <!-- 7. Splash Screen -->
+    <div id="splash-screen">
+      <div class="splash-icon" id="splash-icon-box"></div>
+      <div class="splash-status" id="splash-status">Starting...</div>
+    </div>
+  </div>
+
+  <!-- Legacy Loader + J2ME Player Bridge -->
+  <script crossorigin id="vite-legacy-polyfill" src="./assets/legacy-module-loader-d4e3f83ee4ed.js"></script>
+  <script src="./engine/j2me-player.js"></script>
+
+  <script>
+    (function() {
+      var STORAGE_KEY = "kaistore_v2_apps";
+
+      var jarDefaultSvg = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>';
+      var fallbackSvg = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>';
+
+      var apps = [];
+      try {
+        var s = localStorage.getItem(STORAGE_KEY);
+        apps = s ? JSON.parse(s) : [];
+      } catch (e) { apps = []; }
+
+      function saveApps() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(apps)); }
+        catch (e) { alert("Storage full! Uninstall an app first."); }
+      }
+
+      // DOM Elements
+      var storeFeed = document.getElementById("store-feed");
+      var splash = document.getElementById("splash-screen");
+      var splashIconBox = document.getElementById("splash-icon-box");
+      var splashStatus = document.getElementById("splash-status");
+      var jvmStage = document.getElementById("jvm-stage");
+      var j2meCanvas = document.getElementById("j2me-canvas");
+
+      var chooseTypeModal = document.getElementById("choose-type-modal");
+      var typeItems = document.querySelectorAll("#type-list .list-item");
+      var menuModal = document.getElementById("menu-modal");
+      var menuItems = document.querySelectorAll("#menu-list .list-item");
+      var addJarModal = document.getElementById("add-jar-modal");
+      var addWebPkgModal = document.getElementById("add-web-pkg-modal");
+
+      var inputJarFile = document.getElementById("input-jar-file");
+      var jarFileName = document.getElementById("jar-file-name");
+      var inputJarName = document.getElementById("input-jar-name");
+      var jarCompileStatus = document.getElementById("jar-compile-status");
+
+      var inputWebPkgFile = document.getElementById("input-web-pkg-file");
+      var webPkgPreviewBox = document.getElementById("web-pkg-preview-box");
+      var webPkgFileName = document.getElementById("web-pkg-file-name");
+
+      var currentIndex = 0, typeIndex = 0, menuIndex = 0;
+      var activeOverlay = null, isGameRunning = false, isBusy = false;
+      var selectedJarFile = null, parsedWebPackage = null;
+      var activeEmulator = null;
+
+      // File Pickers
+      inputJarFile.addEventListener("change", function(e) {
+        var f = e.target.files && e.target.files[0];
+        if (!f) return;
+        selectedJarFile = f;
+        jarFileName.textContent = f.name;
+        jarCompileStatus.textContent = "";
+        if (!inputJarName.value.trim()) {
+          var clean = f.name.replace(/\.jar$/i, "").replace(/[_-]/g, " ").trim();
+          inputJarName.value = clean;
+        }
+      });
+
+      inputWebPkgFile.addEventListener("change", function(e) {
+        var f = e.target.files && e.target.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+          try {
+            var data = JSON.parse(ev.target.result);
+            if (!data || !data.url) throw new Error("Missing URL");
+            parsedWebPackage = {
+              name: (data.name && String(data.name).trim()) || f.name.replace(/\.web$/i, ""),
+              url: String(data.url).trim(),
+              iconData: data.iconData || ""
+            };
+            webPkgFileName.textContent = parsedWebPackage.name;
+            if (parsedWebPackage.iconData) {
+              webPkgPreviewBox.style.background = "transparent";
+              webPkgPreviewBox.innerHTML = '<img src="' + parsedWebPackage.iconData + '" alt="">';
+            } else {
+              webPkgPreviewBox.style.background = "#e1f5fe";
+              webPkgPreviewBox.innerHTML = "WEB";
+            }
+          } catch (err) {
+            parsedWebPackage = null;
+            webPkgFileName.textContent = "Choose .web file...";
+            alert("Invalid .web package file!");
+          }
+        };
+        reader.readAsText(f);
+      });
+
+      function getIconHtml(a) {
+        if (a.iconData) return '<img src="' + a.iconData + '" alt="">';
+        return a.type === "jar" ? jarDefaultSvg : fallbackSvg;
+      }
+
+      function renderFeed() {
+        storeFeed.innerHTML = "";
+        if (!apps.length) {
+          storeFeed.innerHTML = '<div style="text-align:center;color:#666;font-size:11px;margin-top:42px;line-height:1.5;">No apps installed.<br>Press <b>4 (+ Add)</b> to install JAR or .web</div>';
+          return;
+        }
+        if (currentIndex >= apps.length) currentIndex = Math.max(0, apps.length - 1);
+
+        for (var idx = 0; idx < apps.length; idx++) {
+          (function(app, i) {
+            var isJar = app.type === "jar";
+            if (i === currentIndex) {
+              var banner = document.createElement("div");
+              banner.className = "featured-banner";
+
+              var bg = document.createElement("div");
+              bg.className = "banner-bg";
+              if (app.iconData) bg.style.backgroundImage = 'url("' + app.iconData + '")';
+              else bg.style.background = "linear-gradient(135deg, " + (isJar ? "#e65100" : "#673ab7") + ", #111318)";
+
+              var overlay = document.createElement("div");
+              overlay.className = "banner-overlay";
+
+              var icon = document.createElement("div");
+              icon.className = "banner-icon";
+              icon.style.backgroundColor = app.iconData ? "transparent" : (isJar ? "#e65100" : "#673ab7");
+              icon.innerHTML = getIconHtml(app);
+
+              var info = document.createElement("div");
+              info.className = "banner-info";
+              info.innerHTML = '<div class="banner-title">' + app.name + '</div><div class="banner-sub">' + (isJar ? "Compiled J2ME Game" : "Web App (Fullscreen)") + '</div>';
+
+              var ribbon = document.createElement("div");
+              ribbon.className = "ribbon-free" + (isJar ? " ribbon-jar" : "");
+              ribbon.textContent = isJar ? "J2ME" : "WEB";
+
+              banner.appendChild(bg);
+              banner.appendChild(overlay);
+              banner.appendChild(icon);
+              banner.appendChild(info);
+              banner.appendChild(ribbon);
+              banner.addEventListener("click", function() { launchApp(app); });
+              storeFeed.appendChild(banner);
+            } else {
+              var row = document.createElement("div");
+              row.className = "app-row";
+
+              var rIcon = document.createElement("div");
+              rIcon.className = "row-icon";
+              rIcon.style.backgroundColor = app.iconData ? "transparent" : (isJar ? "#e65100" : "#00838f");
+              rIcon.innerHTML = getIconHtml(app);
+
+              var rInfo = document.createElement("div");
+              rInfo.className = "row-info";
+              rInfo.innerHTML = '<div class="row-title">' + app.name + '</div><div class="row-meta">' + (isJar ? '<span class="jar-tag">COMPILED</span><span>Java J2ME</span>' : '<span>Web App</span>') + '</div>';
+
+              var badge = document.createElement("div");
+              if (isJar) { badge.className = "badge-jar-sm"; badge.textContent = "J2ME"; }
+              else { badge.className = "badge-check"; badge.innerHTML = "&#10003;"; }
+
+              row.appendChild(rIcon);
+              row.appendChild(rInfo);
+              row.appendChild(badge);
+              row.addEventListener("click", function() { currentIndex = i; renderFeed(); });
+              storeFeed.appendChild(row);
+            }
+          })(apps[idx], idx);
+        }
+
+        var activeEl = storeFeed.querySelector(".featured-banner");
+        if (activeEl) activeEl.scrollIntoView(false);
+      }
+
+      // Launch App (Direct Fullscreen for .web, Compiled asm.js Engine for .jar)
+      function launchApp(app) {
+        if (isBusy || isGameRunning) return;
+        isBusy = true;
+
+        splash.style.backgroundColor = app.type === "jar" ? "#e65100" : "#673ab7";
+        splashIconBox.style.backgroundColor = app.iconData ? "transparent" : "rgba(0,0,0,0.2)";
+        splashIconBox.innerHTML = getIconHtml(app);
+        splash.classList.add("active");
+
+        if (app.type === "web") {
+          splashStatus.textContent = "Opening " + app.name + "...";
+          setTimeout(function() {
+            window.location.href = app.url;
+          }, 250);
+          return;
+        }
+
+        // Launch Compiled Java (.jar)
+        if (!window.J2MEPlayer || typeof window.J2MEPlayer.start !== "function") {
+          splash.classList.remove("active");
+          isBusy = false;
+          alert("J2ME Engine (engine/j2me-player.js) not loaded!");
+          return;
+        }
+
+        j2meCanvas.width = window.innerWidth || 240;
+        j2meCanvas.height = (window.innerHeight || 320) - 20;
+
+        activeEmulator = window.J2MEPlayer.start({
+          canvas: j2meCanvas,
+          jarHash: app.jarHash,
+          onStatus: function(txt) {
+            splashStatus.textContent = txt;
+          },
+          onReady: function() {
+            splash.classList.remove("active");
+            isBusy = false;
+            isGameRunning = true;
+            jvmStage.classList.add("open");
+            j2meCanvas.focus();
+          },
+          onError: function(msg) {
+            splash.classList.remove("active");
+            isBusy = false;
+            alert("Launch failed: " + msg);
+          }
+        });
+      }
+
+      function stopJavaGame() {
+        isGameRunning = false;
+        isBusy = false;
+        if (activeEmulator && typeof activeEmulator.stop === "function") {
+          try { activeEmulator.stop(); } catch (e) {}
+        }
+        activeEmulator = null;
+        jvmStage.classList.remove("open");
+      }
+
+      // Overlays
+      function closeAllOverlays() {
+        if (isBusy) return;
+        activeOverlay = null;
+        chooseTypeModal.classList.remove("open");
+        menuModal.classList.remove("open");
+        addJarModal.classList.remove("open");
+        addWebPkgModal.classList.remove("open");
+      }
+
+      function openChooseTypeModal() {
+        closeAllOverlays();
+        activeOverlay = "choose-type";
+        typeIndex = 0;
+        for (var i = 0; i < typeItems.length; i++) typeItems[i].classList.toggle("focused", i === 0);
+        chooseTypeModal.classList.add("open");
+      }
+
+      function openMenuModal() {
+        closeAllOverlays();
+        activeOverlay = "menu";
+        menuIndex = 0;
+        for (var i = 0; i < menuItems.length; i++) menuItems[i].classList.toggle("focused", i === 0);
+        menuModal.classList.add("open");
+      }
+
+      function openAddJarModal() {
+        closeAllOverlays();
+        activeOverlay = "add-jar";
+        selectedJarFile = null;
+        inputJarFile.value = "";
+        jarFileName.textContent = "Choose .jar file...";
+        inputJarName.value = "";
+        jarCompileStatus.textContent = "";
+        addJarModal.classList.add("open");
+      }
+
+      function openAddWebPkgModal() {
+        closeAllOverlays();
+        activeOverlay = "add-web-pkg";
+        parsedWebPackage = null;
+        inputWebPkgFile.value = "";
+        webPkgFileName.textContent = "Choose .web file...";
+        webPkgPreviewBox.style.background = "#e1f5fe";
+        webPkgPreviewBox.innerHTML = "WEB";
+        addWebPkgModal.classList.add("open");
+      }
+
+      function installJarAction() {
+        if (isBusy) return;
+        if (!selectedJarFile) { alert("Please select a .jar file first!"); return; }
+        isBusy = true;
+        jarCompileStatus.textContent = "Reading JAR...";
+
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+          var buf = ev.target.result;
+          window.J2MEPlayer.compileAndExtract(
+            selectedJarFile.name,
+            buf,
+            function(statusTxt) { jarCompileStatus.textContent = statusTxt; }
+          )
+            .then(function(meta) {
+              var finalName = inputJarName.value.trim() || meta.name;
+              var existingIdx = -1;
+              for (var k = 0; k < apps.length; k++) {
+                if (apps[k].type === "jar" && apps[k].jarHash === meta.jarHash) {
+                  existingIdx = k;
+                  break;
+                }
+              }
+              var entry = {
+                id: "jar_" + meta.jarHash,
+                type: "jar",
+                jarHash: meta.jarHash,
+                name: finalName,
+                iconData: meta.iconData || ""
+              };
+
+              if (existingIdx !== -1) {
+                apps[existingIdx] = entry;
+                currentIndex = existingIdx;
+              } else {
+                apps.push(entry);
+                currentIndex = apps.length - 1;
+              }
+
+              saveApps();
+              isBusy = false;
+              closeAllOverlays();
+              renderFeed();
+            })
+            .catch(function(err) {
+              isBusy = false;
+              jarCompileStatus.textContent = "";
+              alert("Compile failed: " + err.message);
+            });
+        };
+        reader.onerror = function() {
+          isBusy = false;
+          alert("Failed to read JAR file");
+        };
+        reader.readAsArrayBuffer(selectedJarFile);
+      }
+
+      function installWebPkgAction() {
+        if (!parsedWebPackage) { alert("Please select a .web file first!"); return; }
+        var u = parsedWebPackage.url;
+        if (!/^https?:\/\//i.test(u) && u.indexOf("./") !== 0 && u.indexOf("/") !== 0) u = "https://" + u;
+        apps.push({
+          id: "web_" + Date.now(),
+          type: "web",
+          name: parsedWebPackage.name || "Web App",
+          url: u,
+          iconData: parsedWebPackage.iconData || ""
+        });
+        saveApps();
+        currentIndex = apps.length - 1;
+        closeAllOverlays();
+        renderFeed();
+      }
+
+      function removeSelectedApp() {
+        if (!apps.length || currentIndex >= apps.length) return;
+        apps.splice(currentIndex, 1);
+        saveApps();
+        renderFeed();
+      }
+
+      // Click Bindings
+      document.getElementById("soft-add").addEventListener("click", openChooseTypeModal);
+      document.getElementById("soft-options").addEventListener("click", openMenuModal);
+      document.getElementById("btn-cancel-type").addEventListener("click", closeAllOverlays);
+      document.getElementById("btn-close-menu").addEventListener("click", closeAllOverlays);
+      document.getElementById("btn-save-jar").addEventListener("click", installJarAction);
+      document.getElementById("btn-install-web-pkg").addEventListener("click", installWebPkgAction);
+      document.getElementById("jvm-exit-btn").addEventListener("click", stopJavaGame);
+
+      var cancelBtns = document.querySelectorAll(".btn-cancel-all");
+      for (var c = 0; c < cancelBtns.length; c++) cancelBtns[c].addEventListener("click", closeAllOverlays);
+
+      for (var t = 0; t < typeItems.length; t++) {
+        (function(el) {
+          el.addEventListener("click", function() {
+            if (el.getAttribute("data-type") === "jar") openAddJarModal();
+            else openAddWebPkgModal();
+          });
+        })(typeItems[t]);
+      }
+
+      for (var m = 0; m < menuItems.length; m++) {
+        (function(el) {
+          el.addEventListener("click", function() {
+            var act = el.getAttribute("data-action");
+            if (act === "add-jar") openAddJarModal();
+            else if (act === "add-web-pkg") openAddWebPkgModal();
+            else if (act === "delete") { closeAllOverlays(); removeSelectedApp(); }
+            else if (act === "reset") {
+              apps = [];
+              saveApps();
+              currentIndex = 0;
+              closeAllOverlays();
+              renderFeed();
+            }
+          });
+        })(menuItems[m]);
+      }
+
+      // ============================================================
+      // UNIFIED KEYMAPPING (Home Screen + In-Game Both)
+      // 4 = Menu / SoftLeft | 6 = Options / Back / SoftRight
+      // 8 = Select / Open / Enter | 5 = Up | 0 = Down | 7 = Left | 9 = Right
+      // ============================================================
+      function mapKeyAction(e) {
+        var k = e.key;
+        if (k === "5" || k === "ArrowUp") return "UP";
+        if (k === "0" || k === "ArrowDown") return "DOWN";
+        if (k === "7" || k === "ArrowLeft") return "LEFT";
+        if (k === "9" || k === "ArrowRight") return "RIGHT";
+        if (k === "8" || k === "Enter") return "SELECT";
+        if (k === "4" || k === "SoftLeft" || k === "F1") return "MENU";
+        if (k === "6" || k === "SoftRight" || k === "F2" || k === "Escape") return "BACK";
+        if (k === "1" || k === "2" || k === "3" || k === "*" || k === "#") return k;
+        return null;
+      }
+
+      window.addEventListener("keyup", function(e) {
+        if (!isGameRunning) return;
+        var act = mapKeyAction(e);
+        if (act && activeEmulator && typeof activeEmulator.keyUp === "function") {
+          e.preventDefault();
+          activeEmulator.keyUp(act);
+        }
+      }, true);
+
+      window.addEventListener("keydown", function(e) {
+        if (isBusy) return;
+        var act = mapKeyAction(e);
+        if (!act) return;
+
+        // 1. IN-GAME KEY HANDLING
+        if (isGameRunning) {
+          e.preventDefault();
+          if (act === "BACK") {
+            stopJavaGame();
+            return;
+          }
+          if (activeEmulator && typeof activeEmulator.keyDown === "function") {
+            activeEmulator.keyDown(act);
+          }
+          return;
+        }
+
+        // 2. MODAL OVERLAYS KEY HANDLING
+        if (activeOverlay === "choose-type") {
+          e.preventDefault();
+          if (act === "DOWN" || act === "UP") {
+            typeIndex = (typeIndex + 1) % typeItems.length;
+            for (var i = 0; i < typeItems.length; i++) typeItems[i].classList.toggle("focused", i === typeIndex);
+          } else if (act === "SELECT") {
+            typeItems[typeIndex].click();
+          } else if (act === "BACK") {
+            closeAllOverlays();
+          }
+          return;
+        }
+
+        if (activeOverlay === "menu") {
+          e.preventDefault();
+          if (act === "DOWN") {
+            menuIndex = (menuIndex + 1) % menuItems.length;
+            for (var j = 0; j < menuItems.length; j++) menuItems[j].classList.toggle("focused", j === menuIndex);
+          } else if (act === "UP") {
+            menuIndex = (menuIndex - 1 + menuItems.length) % menuItems.length;
+            for (var l = 0; l < menuItems.length; l++) menuItems[l].classList.toggle("focused", l === menuIndex);
+          } else if (act === "SELECT") {
+            menuItems[menuIndex].click();
+          } else if (act === "BACK") {
+            closeAllOverlays();
+          }
+          return;
+        }
+
+        if (activeOverlay === "add-jar") {
+          if (act === "BACK") { e.preventDefault(); closeAllOverlays(); }
+          else if (act === "SELECT" && document.activeElement !== inputJarName) { e.preventDefault(); installJarAction(); }
+          return;
+        }
+
+        if (activeOverlay === "add-web-pkg") {
+          if (act === "BACK") { e.preventDefault(); closeAllOverlays(); }
+          else if (act === "SELECT") { e.preventDefault(); installWebPkgAction(); }
+          return;
+        }
+
+        // 3. HOME SCREEN KEY HANDLING
+        e.preventDefault();
+        if (act === "DOWN") {
+          if (currentIndex < apps.length - 1) { currentIndex++; renderFeed(); }
+        } else if (act === "UP") {
+          if (currentIndex > 0) { currentIndex--; renderFeed(); }
+        } else if (act === "SELECT") {
+          if (apps[currentIndex]) launchApp(apps[currentIndex]);
+        } else if (act === "MENU") {
+          openChooseTypeModal();
+        } else if (act === "BACK") {
+          openMenuModal();
+        }
+      });
+
+      renderFeed();
+    })();
+  </script>
+</body>
+</html>

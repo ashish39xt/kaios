@@ -1,0 +1,15 @@
+{
+  "name": "KaiStore",
+  "short_name": "KaiStore",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#673ab7",
+  "icons": [
+    {
+      "src": "./assets/static/icons/j2me-56-97fc1168a419.png",
+      "sizes": "56x56",
+      "type": "image/png"
+    }
+  ]
+}
