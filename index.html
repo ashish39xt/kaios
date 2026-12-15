@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <script>
-// 1. Interceptor for Hashed asm.js Compiler & Runtime URLs
+// 1. Interceptor for Hashed asm.js & Soundfont (.sf2) URLs
 (function() {
-  function fixAsmUrl(u) {
+  function fixAssetUrl(u) {
     if (typeof u !== "string") return u;
     if (u.indexOf("runtime_asmjs") !== -1 && u.indexOf("57cd3326d0fc") === -1) {
       return "./assets/static/dist/asmjs/runtime_asmjs-57cd3326d0fc.js";
@@ -12,26 +12,46 @@
     if (u.indexOf("compiler_asmjs") !== -1 && u.indexOf("55e7a6b6a698") === -1) {
       return "./assets/static/dist/asmjs/compiler_asmjs-55e7a6b6a698.js";
     }
+    if (u.indexOf(".sf2") !== -1 && u.indexOf("gm-e55c0a1e168e") === -1) {
+      return "./assets/static/soundfonts/gm-e55c0a1e168e.sf2";
+    }
     return u;
   }
+
+  // Script src override
   var desc = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
   if (desc && desc.set) {
     Object.defineProperty(HTMLScriptElement.prototype, "src", {
-      set: function(v) { desc.set.call(this, fixAsmUrl(v)); },
+      set: function(v) { desc.set.call(this, fixAssetUrl(v)); },
       get: desc.get
     });
   }
   var origAppend = Node.prototype.appendChild;
   Node.prototype.appendChild = function(el) {
     if (el && el.tagName === "SCRIPT" && el.src) {
-      var fixed = fixAsmUrl(el.src);
+      var fixed = fixAssetUrl(el.src);
       if (fixed !== el.src) el.setAttribute("src", fixed);
     }
     return origAppend.call(this, el);
   };
+
+  // Fetch & XHR override for Soundfont (.sf2) loading
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function(input, init) {
+      if (typeof input === "string") input = fixAssetUrl(input);
+      return origFetch.call(this, input, init);
+    };
+  }
+  var origXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url) {
+    var args = Array.prototype.slice.call(arguments);
+    args[1] = fixAssetUrl(url);
+    return origXhrOpen.apply(this, args);
+  };
 })();
 
-// 2. AudioContext Auto-Unlock for J2ME Sound
+// 2. KaiOS Hardware AudioContext Unlock & MIDI/PCM Fix
 (function() {
   var omniContexts = [];
   var OrigCtx = window.AudioContext || window.webkitAudioContext;
@@ -46,8 +66,18 @@
   }
   function unlockOmniAudio() {
     for (var i = 0; i < omniContexts.length; i++) {
-      if (omniContexts[i] && omniContexts[i].state === "suspended") {
-        omniContexts[i].resume().catch(function() {});
+      var ctx = omniContexts[i];
+      if (ctx) {
+        if (ctx.state === "suspended" && ctx.resume) {
+          ctx.resume().catch(function() {});
+        }
+        try {
+          var buf = ctx.createBuffer(1, 1, 22050);
+          var src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(ctx.destination);
+          if (src.start) src.start(0);
+        } catch (e) {}
       }
     }
   }
@@ -73,7 +103,6 @@
       font-family: sans-serif;
     }
 
-    /* Auto-Fit Fullscreen Shell */
     #app-shell {
       width: 100%;
       height: 100%;
@@ -108,7 +137,7 @@
       gap: 6px;
     }
 
-    /* Featured Banner (Selected App) */
+    /* Featured Banner */
     .featured-banner {
       position: relative;
       width: 100%;
@@ -175,7 +204,7 @@
     }
     .ribbon-jar { background: #ff6f00; }
 
-    /* Compact Row (Unselected Items) */
+    /* Compact Row */
     .app-row {
       position: relative;
       background: #ffffff;
@@ -206,7 +235,7 @@
     .badge-check { position: absolute; top: 0; right: 0; background: #00bfa5; color: #fff; font-size: 9px; font-weight: bold; padding: 2px 8px; border-bottom-left-radius: 4px; }
     .badge-jar-sm { position: absolute; top: 0; right: 0; background: #ff6f00; color: #fff; font-size: 8.5px; font-weight: bold; padding: 2px 7px; border-bottom-left-radius: 4px; }
 
-    /* Softkey Bar */
+    /* Softkey Bar (Number Key Hints Only) */
     .softkeys {
       height: 24px;
       background: #e8eaed;
@@ -323,7 +352,7 @@
     }
     .compile-status-box { font-size: 10px; font-weight: bold; color: #e65100; text-align: center; min-height: 16px; }
 
-    /* Fullscreen J2ME Player Stage (Auto-Fit, No Bottom Bar) */
+    /* Fullscreen J2ME Player Stage + Top-Left Back Arrow */
     #jvm-stage {
       position: absolute;
       top: 0; left: 0; width: 100%; height: 100%;
@@ -392,7 +421,7 @@
     <!-- 1. KaiStore Main Home Screen -->
     <div class="store-header">
       <span class="store-brand">KaiStore</span>
-      <span class="store-tag">J2ME + Web</span>
+      <span class="store-tag">Keys: 4 5 6 7 8 9 0</span>
     </div>
     <div class="store-feed" id="store-feed"></div>
     <div class="softkeys">
@@ -532,7 +561,6 @@
         catch (e) { alert("Storage full! Uninstall an app first."); }
       }
 
-      // DOM Elements
       var storeFeed = document.getElementById("store-feed");
       var splash = document.getElementById("splash-screen");
       var splashIconBox = document.getElementById("splash-icon-box");
@@ -561,7 +589,6 @@
       var selectedJarFile = null, parsedWebPackage = null;
       var activeEmulator = null;
 
-      // File Pickers
       inputJarFile.addEventListener("change", function(e) {
         var f = e.target.files && e.target.files[0];
         if (!f) return;
@@ -682,7 +709,6 @@
         if (activeEl) activeEl.scrollIntoView(false);
       }
 
-      // Launch App (Direct Fullscreen for .web, Compiled asm.js Engine for .jar)
       function launchApp(app) {
         if (isBusy || isGameRunning) return;
         isBusy = true;
@@ -700,7 +726,6 @@
           return;
         }
 
-        // Launch Compiled Java (.jar) in Fullscreen
         if (!window.J2MEPlayer || typeof window.J2MEPlayer.start !== "function") {
           splash.classList.remove("active");
           isBusy = false;
@@ -742,7 +767,6 @@
         jvmStage.classList.remove("open");
       }
 
-      // Overlays
       function closeAllOverlays() {
         if (isBusy) return;
         activeOverlay = null;
@@ -914,20 +938,20 @@
       }
 
       // ============================================================
-      // UNIFIED KEYMAPPING (Home Screen + In-Game Both)
-      // 4 = Menu / SoftLeft | 6 = Options / Back / SoftRight
-      // 8 = Select / Open / Enter | 5 = Up | 0 = Down | 7 = Left | 9 = Right
+      // STRICT 7-KEY MAPPING ONLY: 4, 5, 6, 7, 8, 9, 0
+      // (SoftLeft, SoftRight, Arrow Keys, Enter, Escape, etc. REMOVED)
+      // 4 = Menu | 6 = Back/Options | 8 = Select/Fire
+      // 5 = Up   | 0 = Down         | 7 = Left | 9 = Right
       // ============================================================
       function mapKeyAction(e) {
         var k = e.key;
-        if (k === "5" || k === "ArrowUp") return "UP";
-        if (k === "0" || k === "ArrowDown") return "DOWN";
-        if (k === "7" || k === "ArrowLeft") return "LEFT";
-        if (k === "9" || k === "ArrowRight") return "RIGHT";
-        if (k === "8" || k === "Enter") return "SELECT";
-        if (k === "4" || k === "SoftLeft" || k === "F1") return "MENU";
-        if (k === "6" || k === "SoftRight" || k === "F2" || k === "Escape") return "BACK";
-        if (k === "1" || k === "2" || k === "3" || k === "*" || k === "#") return k;
+        if (k === "5") return "UP";
+        if (k === "0") return "DOWN";
+        if (k === "7") return "LEFT";
+        if (k === "9") return "RIGHT";
+        if (k === "8") return "SELECT";
+        if (k === "4") return "MENU";
+        if (k === "6") return "BACK";
         return null;
       }
 
@@ -945,13 +969,9 @@
         var act = mapKeyAction(e);
         if (!act) return;
 
-        // 1. IN-GAME KEY HANDLING (Top-Left Arrow exits game; Key 4 & 6 work inside game)
+        // 1. IN-GAME KEY HANDLING
         if (isGameRunning) {
           e.preventDefault();
-          if (e.key === "Escape") {
-            stopJavaGame();
-            return;
-          }
           if (activeEmulator && typeof activeEmulator.keyDown === "function") {
             activeEmulator.keyDown(act);
           }
